@@ -49,10 +49,32 @@ def is_ignored(relative_posix_path: str, patterns: Iterable[str]) -> bool:
     return False
 
 
+DEFAULT_IGNORE_FILE: Final[str] = ".fivignore"
+
+
+def load_ignore_file(root: str | Path, filename: str = DEFAULT_IGNORE_FILE) -> tuple[str, ...]:
+    """Load glob ignore patterns from ``<root>/<filename>`` if it exists.
+
+    Blank lines and lines starting with ``#`` are ignored.
+    """
+    ignore_path = Path(root) / filename
+    if not ignore_path.is_file():
+        return ()
+
+    patterns: list[str] = []
+    for raw_line in ignore_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        patterns.append(line)
+    return tuple(patterns)
+
+
 def scan_directory(
     root: str | Path,
     ignore_patterns: Iterable[str] | None = None,
     follow_symlinks: bool = False,
+    use_ignore_file: bool = True,
 ) -> list[ScannedFile]:
     """Walk ``root`` recursively and return sorted metadata entries for all files.
 
@@ -67,6 +89,8 @@ def scan_directory(
         raise NotADirectoryError(f"Expected a directory: {root_path}")
 
     patterns = tuple(DEFAULT_IGNORE_PATTERNS)
+    if use_ignore_file:
+        patterns = patterns + load_ignore_file(root_path)
     if ignore_patterns is not None:
         patterns = patterns + tuple(ignore_patterns)
 
