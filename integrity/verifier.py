@@ -83,8 +83,13 @@ def verify_directory(
     root: str | Path | None = None,
     ignore_patterns: Iterable[str] | None = None,
     follow_symlinks: bool = False,
+    quick: bool = False,
 ) -> VerificationReport:
-    """Compare current files under ``root`` against a saved ``Manifest``."""
+    """Compare current files under ``root`` against a saved ``Manifest``.
+
+    When ``quick`` is True, files whose byte size and nanosecond modification
+    time match the manifest are assumed unchanged without re-hashing.
+    """
     target_root = Path(root).resolve() if root is not None else Path(manifest.root).resolve()
 
     combined_ignores = list(manifest.ignore_patterns)
@@ -115,6 +120,10 @@ def verify_directory(
                     expected_size=expected.size,
                 )
             )
+            continue
+
+        if quick and current.size == expected.size and current.mtime_ns == expected.mtime_ns:
+            report.ok_files.append(rel_path)
             continue
 
         actual_digest = compute_file_hash(current.absolute_path, algorithm=manifest.algorithm)
