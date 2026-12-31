@@ -1,0 +1,13 @@
+# Example .fivignore file
+# Patterns use shell-style globs relative to the scanned root directory.
+
+# Logs and temporary artifacts
+*.log
+*.tmp
+*.bak
+
+# Build & virtual environment folders
+build
+dist
+.venv
+node_modules

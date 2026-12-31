@@ -1,15 +1,18 @@
 # File Integrity Verification (`fiv`)
 
-A lightweight, zero-dependency Python CLI tool for generating cryptographic file manifests and detecting unauthorized modification, deletion, or addition of files.
+A lightweight, zero-dependency Python CLI tool for generating cryptographic file manifests, signing baselines, and detecting unauthorized modification, deletion, or addition of files.
 
 ## Features
 
 - **Streaming cryptographic hashing** (`sha256`, `sha512`, `sha1`, `md5`, `blake2b`) with constant-time digest comparison.
-- **Recursive directory scanning** with sensible default ignores (`.git`, `__pycache__`, `*.pyc`, `*.manifest.json`) and custom glob exclusions.
-- **Validated JSON manifests** capturing version, algorithm, UTC timestamp, root path, ignore rules, and per-file size, mtime, and digest.
-- **Structured verification reports** in both human-readable text and machine-readable JSON formats, detecting `modified`, `missing`, and `added` files.
+- **Recursive directory scanning** with default ignores (`.git`, `__pycache__`, `*.pyc`, `*.manifest.json`), custom globs, and `.fivignore` files.
+- **Validated JSON manifests** capturing version, algorithm, UTC timestamp, root path, ignore rules, and per-file size, `mtime_ns`, and digest.
+- **Detached HMAC-SHA256 signing** (`sign` / `check-sig`) to protect baseline manifests from tampering.
+- **Multiple report formats**: terminal text, JSON, CSV, and standalone HTML (with `--output-report`).
+- **Quick metadata mode** (`--quick`) to skip re-hashing unchanged size + `mtime_ns`.
+- **Offline manifest tools**: refresh baselines (`update`), compare two snapshots (`diff`), and find duplicate files (`duplicates`).
 - **Continuous watch mode** for real-time polling alerts.
-- **CI-friendly exit codes** (`0` clean, `1` drift detected, `2` operational/schema error).
+- **CI-friendly exit codes** (`0` clean, `1` drift/duplicates/invalid signature, `2` operational/schema error).
 
 ## Installation
 
@@ -25,22 +28,30 @@ You can also run it directly without installing via `python -m integrity`.
 
 ## Usage
 
-### 1. Create a baseline manifest
+### Create & Update a Baseline Manifest
 
 ```bash
-fiv init ./my-folder --algo sha256 --ignore "*.log" --ignore "tmp/*"
+# Initialize a new baseline
+fiv init ./my-folder --algo sha256 --ignore "*.log"
+
+# Refresh an existing baseline in place
+fiv update ./my-folder/.integrity.json
 ```
 
-By default, the manifest is saved to `./my-folder/.integrity.json`. Use `-o` to specify a custom path.
+Drop a `.fivignore` file in your target directory (see [`.fivignore.example`](.fivignore.example)) to keep exclusion rules alongside your files.
 
-### 2. Verify against the baseline
+### Verify Against the Baseline
 
 ```bash
-# Human-readable summary
-fiv verify ./my-folder
-
-# Verbose output including unchanged files
+# Terminal summary (with unchanged files)
 fiv verify ./my-folder --verbose
+
+# Fast check using size + mtime_ns pre-check
+fiv verify ./my-folder --quick
+
+# Export CSV or standalone HTML report
+fiv verify ./my-folder --format csv --output-report report.csv
+fiv verify ./my-folder --format html --output-report report.html
 
 # Machine-readable JSON output
 fiv verify ./my-folder --json
@@ -49,21 +60,35 @@ fiv verify ./my-folder --json
 fiv verify ./my-folder --allow-added
 ```
 
-### 3. Hash a single file
+### Sign & Verify Manifest Authenticity
 
 ```bash
+export FIV_SIGNING_KEY="your-secret-key"
+fiv sign ./my-folder/.integrity.json
+fiv check-sig ./my-folder/.integrity.json
+
+# Or pass a key file
+fiv sign ./my-folder/.integrity.json --key-file ./signing.key
+fiv check-sig ./my-folder/.integrity.json --key-file ./signing.key
+```
+
+### Compare Manifests, Find Duplicates, Hash & Watch
+
+```bash
+# Compare two saved manifests offline
+fiv diff baseline-old.json baseline-new.json --format text
+
+# Detect duplicate files in a directory or manifest
+fiv duplicates ./my-folder
+fiv duplicates ./my-folder/.integrity.json
+
+# Hash a single file
 fiv hash path/to/file.bin --algo sha512
-```
 
-### 4. List manifest entries
-
-```bash
+# List manifest entries
 fiv list ./my-folder/.integrity.json
-```
 
-### 5. Watch for changes continuously
-
-```bash
+# Watch for changes continuously
 fiv watch ./my-folder --interval 2.0
 ```
 
@@ -71,41 +96,17 @@ fiv watch ./my-folder --interval 2.0
 
 | Code | Meaning |
 | :---: | :--- |
-| `0` | Success / all files match baseline |
-| `1` | Integrity drift detected (modified, missing, or added in strict mode) |
-| `2` | Invalid arguments, missing file/directory, or malformed manifest |
-
-## Project Structure
-
-```text
-FILE-INTEGRITY-VERIFICATION/
-├── .github/workflows/ci.yml   # Automated test matrix (Python 3.10–3.12)
-├── integrity/
-│   ├── __init__.py            # Public API exports
-│   ├── __main__.py            # `python -m integrity` entry point
-│   ├── cli.py                 # Argument parser and subcommand handlers
-│   ├── hasher.py              # Streaming hashing and timing-safe comparison
-│   ├── manifest.py            # Manifest model, persistence, and validation
-│   ├── reporter.py            # Text and JSON formatting helpers
-│   ├── scanner.py             # Recursive traversal and glob ignore filters
-│   ├── verifier.py            # Baseline diffing and report generation
-│   └── watcher.py             # Continuous polling monitor
-├── tests/
-│   ├── test_cli.py            # End-to-end CLI integration tests
-│   ├── test_hasher.py         # Hashing unit tests
-│   ├── test_manifest.py       # Manifest schema & roundtrip tests
-│   ├── test_scanner.py        # Directory scanner tests
-│   └── test_verifier.py       # Verification, reporting & watcher tests
-├── LICENSE
-├── pyproject.toml
-└── README.md
-```
+| `0` | Success / clean / valid signature / no duplicates |
+| `1` | Drift detected / invalid signature / duplicate files found |
+| `2` | Invalid arguments, missing file/directory, missing key, or malformed manifest |
 
 ## Running Tests
 
 ```bash
 python3 -m unittest discover -s tests -v
 ```
+
+See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 ## License
 
